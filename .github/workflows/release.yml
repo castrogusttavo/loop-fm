@@ -1,0 +1,53 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  create:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh release create "$TAG" --repo "$REPO" --title "$TAG" --generate-notes --draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+
+  build:
+    needs: create
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-22.04, target: x86_64-unknown-linux-gnu, name: x86_64-linux }
+          - { runner: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, name: aarch64-linux }
+          - { runner: macos-latest, target: aarch64-apple-darwin, name: aarch64-macos }
+          - { runner: macos-latest, target: x86_64-apple-darwin, name: x86_64-macos }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - run: rustup update stable && rustup target add ${{ matrix.target }}
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+      - run: |
+          file=loop-fm-${{ matrix.name }}.tar.gz
+          tar -czf "$file" -C target/${{ matrix.target }}/release loop-fm
+          shasum -a 256 "$file" > "$file.sha256"
+          gh release upload "$TAG" "$file" "$file.sha256"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh release edit "$TAG" --repo "$REPO" --draft=false --latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
