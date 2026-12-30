@@ -9,7 +9,7 @@ use ratatui::{
 use std::collections::VecDeque;
 
 pub const WIDTH: u16 = 84;
-const HEIGHT: u16 = 34;
+const HEIGHT: u16 = 60;
 const GLOW_MS: u64 = 420;
 const BARS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
 
