@@ -9,6 +9,7 @@ FADE = 4
 LEAD_IN = 1.0
 RATE = 44_100
 MAX_LENGTH = 600
+GLITCHED = 75
 
 song_path, out_dir = ARGV
 abort "usage: render <song.rb> <out-dir>" unless song_path && out_dir
@@ -25,7 +26,7 @@ events = Queue.new
 gui = SonicPi::OSC::UDPServer.new(4558)
 gui.add_global_method { |address, args| events << [address, args] }
 
-jack = spawn("jackd", "-r", "-d", "dummy", "-r", RATE.to_s, "-p", "1024", %i[out err] => "/tmp/jack.log")
+jack = spawn("jackd", "-r", "-d", "dummy", "-r", RATE.to_s, "-p", "4096", %i[out err] => "/tmp/jack.log")
 sleep 1
 server = spawn("ruby", "#{SERVER}/bin/sonic-pi-server.rb", "-u", %i[out err] => "/tmp/server.log")
 at_exit { [server, jack].each { |pid| Process.kill("KILL", pid) rescue nil } }
@@ -73,7 +74,10 @@ client.send("/save-recording", "studio", "/tmp/raw.wav")
 wait_for(15) { File.exist?("/tmp/raw.wav") && File.size("/tmp/raw.wav") > 1000 } or abort "no recording"
 sleep 1
 
-abort "#{song_path}: #{glitches} audio glitches, render again on an idle machine" if glitches > 0
+if glitches > 0
+  warn "#{song_path}: #{glitches} audio glitches, the machine is too busy"
+  exit GLITCHED
+end
 
 pcm = IO.popen(["ffmpeg", "-v", "error", "-i", "/tmp/raw.wav", "-t", "8", "-ac", "1", "-f", "s16le", "-"], "rb", &:read).unpack("s<*")
 onset = pcm.index { |s| s.abs > 1500 } or abort "#{song_path}: silent recording"

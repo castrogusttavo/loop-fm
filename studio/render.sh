@@ -7,7 +7,7 @@ if (($# == 0)); then set -- songs/*.rb; fi
 
 for json in dist/*.json; do
   slug=$(basename "$json" .json)
-  [[ $slug == '*' || -f songs/$slug.rb ]] || rm -f "dist/$slug".{json,ogg,key}
+  [[ $slug == '*' || $slug == station || -f songs/$slug.rb ]] || rm -f "dist/$slug".{json,ogg,key}
 done
 
 built=
@@ -20,9 +20,15 @@ for song in "$@"; do
   fi
   [[ $built ]] || docker build -q -t "$image" studio >/dev/null
   built=1
-  docker run --rm --network none --memory 2g --pids-limit 256 \
-    -v "$PWD/songs:/songs:ro" -v "$PWD/dist:/dist" \
-    "$image" "/songs/$slug.rb" /dist
+  for attempt in 1 2 3; do
+    status=0
+    docker run --rm --network none --memory 2g --pids-limit 256 --cpu-shares 8192 \
+      -v "$PWD/songs:/songs:ro" -v "$PWD/dist:/dist" \
+      "$image" "/songs/$slug.rb" /dist || status=$?
+    ((status == 75 && attempt < 3)) || break
+    echo "$slug: trying again" >&2
+  done
+  ((status == 0)) || exit "$status"
   echo "$key" > "dist/$slug.key"
 done
 studio/playlist.sh dist
