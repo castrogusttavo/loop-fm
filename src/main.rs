@@ -22,9 +22,15 @@ loop-fm, a radio for your terminal where every song is code
 
 usage: loop-fm [--station <url or folder>] [--mute]
 
-keys: space stop/back to live   m mute   up/down volume   q quit";
+keys: space stop/back to live   n/p next/previous song   m mute   up/down volume   q quit";
 
 type Loaded = Result<(Station, usize, Song, Vec<u8>)>;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Cue {
+    Live,
+    Pick(usize),
+}
 
 struct Playing {
     index: usize,
@@ -42,6 +48,7 @@ impl Playing {
 struct App {
     station: Station,
     audio: Audio,
+    cue: Cue,
     playing: Option<Playing>,
     loading: Option<Receiver<Loaded>>,
     error: Option<String>,
@@ -82,11 +89,12 @@ fn run() -> Result<()> {
         playing: None,
         loading: None,
         error: None,
+        cue: Cue::Live,
         levels: VecDeque::new(),
         volume: 0.8,
         muted,
     };
-    app.go_live();
+    app.tune(Cue::Live);
     let mut terminal = ratatui::init();
     let outcome = app.run(&mut terminal);
     ratatui::restore();
@@ -114,8 +122,10 @@ impl App {
                 KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                     return Ok(());
                 }
-                KeyCode::Char(' ') if active => self.stop(),
-                KeyCode::Char(' ') => self.go_live(),
+                KeyCode::Char(' ') if active && self.cue == Cue::Live => self.stop(),
+                KeyCode::Char(' ') => self.tune(Cue::Live),
+                KeyCode::Char('n') | KeyCode::Right => self.skip(Station::after),
+                KeyCode::Char('p') | KeyCode::Left => self.skip(Station::before),
                 KeyCode::Char('m') => self.set_volume(self.volume, !self.muted),
                 KeyCode::Up => self.set_volume(self.volume + 0.05, false),
                 KeyCode::Down => self.set_volume(self.volume - 0.05, false),
@@ -124,14 +134,30 @@ impl App {
         }
     }
 
-    fn go_live(&mut self) {
+    fn skip(&mut self, step: fn(&Station, usize) -> usize) {
+        let current = match (self.cue, &self.playing) {
+            (Cue::Pick(index), _) => index,
+            (Cue::Live, Some(playing)) => playing.index,
+            (Cue::Live, None) => self.station.at(now_ms()).index,
+        };
+        self.tune(Cue::Pick(step(&self.station, current)));
+    }
+
+    fn tune(&mut self, cue: Cue) {
+        self.stop();
+        self.cue = cue;
         self.error = None;
         let mut station = self.station.clone();
         let (sender, receiver) = channel();
         thread::spawn(move || {
-            station.refresh();
-            let index = station.at(now_ms()).index;
-            let next = (index + 1) % station.playlist.len();
+            let index = match cue {
+                Cue::Live => {
+                    station.refresh();
+                    station.at(now_ms()).index
+                }
+                Cue::Pick(index) => index,
+            };
+            let next = station.after(index);
             let loaded = station.load(index);
             let ready = loaded.is_ok();
             let prefetch = station.clone();
@@ -171,28 +197,39 @@ impl App {
         if self.levels.len() > ui::WIDTH as usize {
             self.levels.pop_front();
         }
+        if let Cue::Pick(index) = self.cue {
+            if self.audio.finished() {
+                self.tune(Cue::Pick(self.station.after(index)));
+            }
+            return Ok(());
+        }
         let scheduled = playing.scheduled_ms();
         let ended = scheduled >= playing.song.length_ms;
         let drifted = scheduled.abs_diff(self.position(playing).as_millis() as u64) > MAX_DRIFT_MS;
-        if (ended || drifted) && self.loading.is_none() {
-            self.playing = None;
-            self.go_live();
+        if ended || drifted {
+            self.tune(Cue::Live);
         }
         Ok(())
     }
 
     fn start(&mut self, index: usize, song: Song, ogg: Vec<u8>) -> Result<()> {
         let started_ms = now_ms();
-        let slot = self.station.at(started_ms);
-        if slot.index != index {
-            self.go_live();
-            return Ok(());
-        }
-        self.audio.play(ogg, slot.offset, self.output_volume())?;
+        let offset = match self.cue {
+            Cue::Pick(_) => Duration::ZERO,
+            Cue::Live => {
+                let slot = self.station.at(started_ms);
+                if slot.index != index {
+                    self.tune(Cue::Live);
+                    return Ok(());
+                }
+                slot.offset
+            }
+        };
+        self.audio.play(ogg, offset, self.output_volume())?;
         self.playing = Some(Playing {
             index,
             song,
-            offset: slot.offset,
+            offset,
             started_ms,
         });
         Ok(())
@@ -215,7 +252,11 @@ impl App {
     fn view(&self) -> View<'_> {
         View {
             song: self.playing.as_ref().map(|p| &p.song),
-            next: self.playing.as_ref().map(|p| self.station.next(p.index)),
+            next: self
+                .playing
+                .as_ref()
+                .map(|p| &self.station.playlist[self.station.after(p.index)]),
+            live: self.cue == Cue::Live,
             position_ms: self
                 .playing
                 .as_ref()

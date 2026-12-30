@@ -58,6 +58,10 @@ impl Audio {
         self.player.set_volume(volume);
     }
 
+    pub fn finished(&self) -> bool {
+        self.player.empty()
+    }
+
     pub fn elapsed(&self) -> Duration {
         self.player.get_pos()
     }

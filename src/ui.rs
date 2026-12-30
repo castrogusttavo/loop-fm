@@ -24,6 +24,7 @@ const ROSE: Color = Color::Rgb(226, 125, 119);
 pub struct View<'a> {
     pub song: Option<&'a Song>,
     pub next: Option<&'a Entry>,
+    pub live: bool,
     pub position_ms: u64,
     pub loading: bool,
     pub error: Option<&'a str>,
@@ -34,17 +35,21 @@ pub struct View<'a> {
 
 struct Words {
     live: &'static str,
+    picked: &'static str,
+    back: &'static str,
     stopped: &'static str,
     tuning: &'static str,
     paused: &'static str,
     next: &'static str,
     muted: &'static str,
     small: &'static str,
-    keys: [(&'static str, &'static str); 4],
+    keys: [(&'static str, &'static str); 5],
 }
 
 const ENGLISH: Words = Words {
     live: "live",
+    picked: "your pick",
+    back: "live",
     stopped: "stopped",
     tuning: "Tuning in…",
     paused: "Press space to go back to live.",
@@ -53,6 +58,7 @@ const ENGLISH: Words = Words {
     small: "Make the window a bit larger.",
     keys: [
         ("space", "stop"),
+        ("n/p", "next/back"),
         ("m", "mute"),
         ("↑↓", "volume"),
         ("q", "quit"),
@@ -61,6 +67,8 @@ const ENGLISH: Words = Words {
 
 const PORTUGUESE: Words = Words {
     live: "ao vivo",
+    picked: "sua escolha",
+    back: "ao vivo",
     stopped: "parada",
     tuning: "Sintonizando…",
     paused: "Aperte espaço para voltar ao vivo.",
@@ -69,6 +77,7 @@ const PORTUGUESE: Words = Words {
     small: "Aumente um pouco a janela.",
     keys: [
         ("espaço", "para"),
+        ("n/p", "troca"),
         ("m", "mudo"),
         ("↑↓", "volume"),
         ("q", "sai"),
@@ -101,7 +110,8 @@ impl Ui {
             return;
         }
         let (dot, state) = match view.song {
-            Some(_) => (AMBER, self.words.live),
+            Some(_) if view.live => (AMBER, self.words.live),
+            Some(_) => (BLUE, self.words.picked),
             None => (DIM, self.words.stopped),
         };
         let block = Block::bordered()
@@ -109,7 +119,7 @@ impl Ui {
             .border_style(Style::new().fg(EDGE))
             .title(Line::from(" loop-fm ").fg(TEXT).bold())
             .title(Line::from(vec![" ● ".fg(dot), format!("{state} ").fg(TEXT)]).right_aligned())
-            .title_bottom(self.keys());
+            .title_bottom(self.keys(view.live));
         let inside = block.inner(area).inner(ratatui::layout::Margin::new(2, 1));
         frame.render_widget(block, area);
 
@@ -154,9 +164,14 @@ impl Ui {
         self.draw_foot(frame, foot, song, view);
     }
 
-    fn keys(&self) -> Line<'static> {
+    fn keys(&self, live: bool) -> Line<'static> {
         let mut spans = vec![Span::from(" ")];
-        for (key, action) in self.words.keys {
+        for (i, (key, action)) in self.words.keys.into_iter().enumerate() {
+            let action = if i == 0 && !live {
+                self.words.back
+            } else {
+                action
+            };
             spans.extend([key.fg(TEXT), " ".into(), action.fg(DIM), "  ".into()]);
         }
         spans.pop();

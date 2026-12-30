@@ -67,8 +67,12 @@ impl Station {
         unreachable!()
     }
 
-    pub fn next(&self, index: usize) -> &Entry {
-        &self.playlist[(index + 1) % self.playlist.len()]
+    pub fn after(&self, index: usize) -> usize {
+        (index + 1) % self.playlist.len()
+    }
+
+    pub fn before(&self, index: usize) -> usize {
+        (index + self.playlist.len() - 1) % self.playlist.len()
     }
 
     pub fn load(&self, index: usize) -> Result<(Song, Vec<u8>)> {
@@ -169,8 +173,8 @@ mod tests {
     #[test]
     fn the_playlist_wraps_around() {
         let s = station(&[1000, 3000]);
-        assert_eq!(s.next(0).length_ms, 3000);
-        assert_eq!(s.next(1).length_ms, 1000);
+        assert_eq!((s.after(0), s.after(1)), (1, 0));
+        assert_eq!((s.before(1), s.before(0)), (0, 1));
     }
 
     #[test]

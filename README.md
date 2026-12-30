@@ -34,6 +34,7 @@ With Rust installed you can build it instead: `cargo install --locked --git http
 | Key | What it does |
 | --- | --- |
 | `space` | Stop, or go back to live |
+| `n` `p` | Next or previous song, away from live until you press `space` |
 | `m` | Mute |
 | `↑` `↓` | Volume |
 | `q` | Quit |

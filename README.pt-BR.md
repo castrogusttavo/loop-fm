@@ -28,6 +28,7 @@ Se você tem Rust, também dá para compilar: `cargo install --locked --git http
 | Tecla | O que faz |
 | --- | --- |
 | `espaço` | Para, ou volta ao vivo |
+| `n` `p` | Próxima música ou anterior, fora do ao vivo até você apertar `espaço` |
 | `m` | Mudo |
 | `↑` `↓` | Volume |
 | `q` | Sai |
