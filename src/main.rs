@@ -57,8 +57,14 @@ fn run() -> Result<()> {
         match arg.as_str() {
             "--station" => base = args.next().ok_or("--station needs a url or folder")?,
             "--mute" => muted = true,
-            "-h" | "--help" => return Ok(println!("{HELP}")),
-            "-V" | "--version" => return Ok(println!("loop-fm {}", env!("CARGO_PKG_VERSION"))),
+            "-h" | "--help" => {
+                println!("{HELP}");
+                return Ok(());
+            }
+            "-V" | "--version" => {
+                println!("loop-fm {}", env!("CARGO_PKG_VERSION"));
+                return Ok(());
+            }
             other => return Err(format!("unknown option {other}, try --help").into()),
         }
     }
