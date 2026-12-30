@@ -46,6 +46,12 @@ impl Station {
         Ok(Self { base, playlist })
     }
 
+    pub fn refresh(&mut self) {
+        if let Ok(latest) = Self::tune(&self.base) {
+            *self = latest;
+        }
+    }
+
     pub fn at(&self, now_ms: u64) -> Slot {
         let total: u64 = self.playlist.iter().map(|e| e.length_ms).sum();
         let mut offset = now_ms % total;
@@ -105,7 +111,8 @@ fn fetch(base: &str, name: &str) -> Result<Vec<u8>> {
     }
     let mut bytes = Vec::new();
     ureq::get(format!("{base}/{name}"))
-        .call()?
+        .call()
+        .map_err(|e| format!("could not reach the station at {base}: {e}"))?
         .into_body()
         .into_reader()
         .take(MAX_AUDIO_BYTES)

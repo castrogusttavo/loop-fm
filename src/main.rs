@@ -15,6 +15,7 @@ use ui::{Ui, View};
 
 const DEFAULT_STATION: &str = "https://castrogusttavo.github.io/loop-fm";
 const FRAME: Duration = Duration::from_millis(33);
+const MAX_DRIFT_MS: u64 = 2000;
 const IDLE: Duration = Duration::from_millis(250);
 const HELP: &str = "\
 loop-fm, a radio for your terminal where every song is code
@@ -23,12 +24,19 @@ usage: loop-fm [--station <url or folder>] [--mute]
 
 keys: space stop/back to live   m mute   up/down volume   q quit";
 
-type Loaded = Result<(usize, Song, Vec<u8>)>;
+type Loaded = Result<(Station, usize, Song, Vec<u8>)>;
 
 struct Playing {
     index: usize,
     song: Song,
     offset: Duration,
+    started_ms: u64,
+}
+
+impl Playing {
+    fn scheduled_ms(&self) -> u64 {
+        self.offset.as_millis() as u64 + now_ms().saturating_sub(self.started_ms)
+    }
 }
 
 struct App {
@@ -118,14 +126,18 @@ impl App {
 
     fn go_live(&mut self) {
         self.error = None;
-        let index = self.station.at(now_ms()).index;
-        let station = self.station.clone();
+        let mut station = self.station.clone();
         let (sender, receiver) = channel();
         thread::spawn(move || {
-            let loaded = station.load(index).map(|(song, ogg)| (index, song, ogg));
+            station.refresh();
+            let index = station.at(now_ms()).index;
+            let next = (index + 1) % station.playlist.len();
+            let loaded = station.load(index);
             let ready = loaded.is_ok();
-            if sender.send(loaded).is_ok() && ready {
-                let _ = station.load((index + 1) % station.playlist.len());
+            let prefetch = station.clone();
+            let sent = sender.send(loaded.map(|(song, ogg)| (station, index, song, ogg)));
+            if sent.is_ok() && ready {
+                let _ = prefetch.load(next);
             }
         });
         self.loading = Some(receiver);
@@ -142,7 +154,10 @@ impl App {
         if let Some(loaded) = self.loading.as_ref().and_then(|r| r.try_recv().ok()) {
             self.loading = None;
             match loaded {
-                Ok((index, song, ogg)) => self.start(index, song, ogg)?,
+                Ok((station, index, song, ogg)) => {
+                    self.station = station;
+                    self.start(index, song, ogg)?;
+                }
                 Err(error) => {
                     self.stop();
                     self.error = Some(error.to_string());
@@ -156,8 +171,10 @@ impl App {
         if self.levels.len() > ui::WIDTH as usize {
             self.levels.pop_front();
         }
-        let ended = self.position(playing).as_millis() as u64 >= playing.song.length_ms;
-        if ended && self.loading.is_none() {
+        let scheduled = playing.scheduled_ms();
+        let ended = scheduled >= playing.song.length_ms;
+        let drifted = scheduled.abs_diff(self.position(playing).as_millis() as u64) > MAX_DRIFT_MS;
+        if (ended || drifted) && self.loading.is_none() {
             self.playing = None;
             self.go_live();
         }
@@ -165,7 +182,8 @@ impl App {
     }
 
     fn start(&mut self, index: usize, song: Song, ogg: Vec<u8>) -> Result<()> {
-        let slot = self.station.at(now_ms());
+        let started_ms = now_ms();
+        let slot = self.station.at(started_ms);
         if slot.index != index {
             self.go_live();
             return Ok(());
@@ -175,6 +193,7 @@ impl App {
             index,
             song,
             offset: slot.offset,
+            started_ms,
         });
         Ok(())
     }
